@@ -1,0 +1,61 @@
+name: CI
+
+# Run on every pull request, and on main after each merge.
+# pull_request (not pull_request_target) runs code from a fork with a read-only token and no secrets.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: these jobs only read the code. They hold no secrets and need none.
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run it made out of date.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      # Actions are pinned to a full commit, not a tag: a tag can be moved to different code later.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      # npm ci installs exactly what package-lock.json lists, nothing newer.
+      - run: npm ci
+      - run: npm run typecheck
+      # vitest.config.ts pins an in-memory database and simulated buses, so tests need no network or keys.
+      - run: npm test
+
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: bus-capacity-tracker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: bus-capacity-tracker/package-lock.json
+      - run: npm ci
+      # The client has no tests, so lint and build are its only automatic checks.
+      - run: npm run lint
+      # No VITE_ variables are set here: the build succeeds without them, and CI holds no keys.
+      - run: npm run build
